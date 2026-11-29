@@ -22,6 +22,45 @@ def config():
 
 
 class ArtworkTests(unittest.TestCase):
+    def test_composition_flags_broad_material_not_thin_gold_or_keepout(self):
+        labels = np.zeros((300, 400), np.uint8)
+        labels[20:80, 20:100] = 3
+        labels[100:104, 20:320] = 3
+        labels[130:230, 150:270] = 2
+        labels[130:230, 295:395] = 2
+        safe = np.ones_like(labels, bool)
+        rf = np.zeros_like(safe)
+        rf[130:230, 295:395] = True
+        config = {"composition": {"gold_diameter_mm": 4, "flat_diameter_mm": 8}}
+        spec = {"intentional_flat": [{"polygon_mm": [[14, 12], [28, 12], [28, 24], [14, 24]],
+                                      "material": "white", "reason": "intentional white panel"}]}
+        findings, flagged = art.composition_review(labels, safe, rf, spec, ROOT, 10,
+                                                    art.composition_settings(config), {})
+        self.assertEqual(findings["gold"]["unreviewed_regions"], 1)
+        self.assertTrue(flagged[50, 60])
+        self.assertFalse(flagged[101, 150])
+        self.assertEqual(findings["white"]["unreviewed_regions"], 0)
+        self.assertEqual(len(findings["white"]["approved_regions"]), 1)
+        self.assertFalse(flagged[180, 200])
+        self.assertFalse(flagged[180, 340])
+
+    def test_strict_composition_blocks_gerber_with_valid_geometry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config()
+            cfg["faces"] = {"F": {"labels": "F.png"}}
+            labels = np.zeros(art.shape_of(cfg), np.uint8)
+            labels[100:260, 60:180] = 3
+            Image.fromarray(labels).save(root/"F.png")
+            cfg["composition"] = {"mode": "block"}
+            art.write_json(root/"project.json", cfg)
+            report = art.build(root/"project.json", root/"build")
+            self.assertTrue(report["geometry_checks_passed"])
+            self.assertTrue(report["composition"]["blocks_export"])
+            with self.assertRaisesRegex(ValueError, "composition"):
+                art.export_gerber(root/"build", "unneeded-kicad-cli", root/"gerber")
+            self.assertFalse((root/"gerber").exists())
+
     def test_rectangles_preserve_holes_and_diagonals(self):
         rng=np.random.default_rng(164)
         for mask in [rng.random((53,37))<.4,np.eye(15,dtype=bool),np.zeros((5,4),bool),np.ones((4,7),bool)]:

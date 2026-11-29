@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 import sexpdata
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 MATERIALS = ("dark", "light", "white", "gold")
 PALETTE = ("#092b61", "#3477ab", "#faf8ee", "#be9c43")
 LAYER_NAMES = ("Cu", "Mask", "SilkS")
@@ -222,6 +222,66 @@ def feature_report(mask, ppm, nominal_mm, island_mm2):
             "interpretation": "Discrete opening flags narrow detail, tips and corners. It does not measure minimum functional stroke width."}, removed
 
 
+def composition_settings(config):
+    settings = config.get("composition", {})
+    mode = settings.get("mode", "warn")
+    if mode not in ("warn", "block"):
+        raise ValueError("composition.mode must be warn or block")
+    gold = positive(settings.get("gold_diameter_mm", 5), "gold_diameter_mm")
+    flat = positive(settings.get("flat_diameter_mm", 12), "flat_diameter_mm")
+    return {"mode": mode, "gold_diameter_mm": gold, "flat_diameter_mm": flat}
+
+
+def composition_review(rendered, safe, rf, spec, root, ppm, settings, record):
+    """Find centres of broad solid areas in the final visible materials."""
+    approved = {}
+    for item in spec.get("intentional_flat", []):
+        material = item["material"]
+        reason = item["reason"]
+        if material not in MATERIALS or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("intentional_flat requires a valid material and a nonempty reason")
+        approved.setdefault(material, []).append((region(item, root, rendered.shape, ppm, record), reason))
+
+    findings = {}
+    flagged = np.zeros(rendered.shape, bool)
+    for index, material in enumerate(MATERIALS):
+        mask = safe & (rendered == index)
+        if material != "gold":
+            mask &= ~rf  # physical NFC keepout, aligned to the face being reviewed
+        if not mask.any():
+            continue
+        threshold = settings["gold_diameter_mm" if material == "gold" else "flat_diameter_mm"]
+        # Nearest outside pixel centre, minus its half diagonal. This is a
+        # conservative lower bound for a disk contained in the pixel squares.
+        diameter = ndi.distance_transform_edt(np.pad(mask, 1))[1:-1, 1:-1]
+        diameter *= 2 / ppm
+        diameter -= math.sqrt(2) / ppm
+        cores = diameter >= threshold
+        exceptions = []
+        for allowed, reason in approved.get(material, []):
+            count = int(np.count_nonzero(cores & allowed))
+            if count:
+                exceptions.append({"reason": reason, "approved_core_pixels": count})
+                cores &= ~allowed
+        flagged |= cores
+        components, count = ndi.label(cores, np.ones((3, 3)))
+        regions = []
+        for component_id, bbox in enumerate(ndi.find_objects(components), 1):
+            iy, ix = bbox
+            patch = components[bbox] == component_id
+            regions.append({
+                "core_bbox_mm": [ix.start/ppm, iy.start/ppm, ix.stop/ppm, iy.stop/ppm],
+                "core_area_mm2": float(patch.sum())/ppm**2,
+                "largest_inscribed_diameter_lower_bound_mm": float(diameter[bbox][patch].max()),
+            })
+        findings[material] = {
+            "diameter_threshold_mm": threshold, "unreviewed_regions": count,
+            "regions": sorted(regions, key=lambda r: r["core_area_mm2"], reverse=True)[:12],
+            "approved_regions": exceptions,
+        }
+    return findings, flagged
+
+
 def prepare_face(spec, root, config, record):
     shape, ppm = shape_of(config), config["px_per_mm"]
     colors = rgb_colors(config.get("palette", PALETTE))
@@ -418,6 +478,8 @@ def build(config_path, output):
     output.mkdir(parents=True)
     root, ppm, rules = config_path.parent, config["px_per_mm"], config["rules"]
     safe_top, solid_top, rf_top = geometry_masks(config)
+    review_settings = composition_settings(config)
+    composition_flags = []
     record, result, reports, errors = {config_path.name: sha(config_path)}, {}, {}, []
     colors = rgb_colors(config.get("palette", PALETTE))
     for side, spec in config["faces"].items():
@@ -435,6 +497,12 @@ def build(config_path, output):
         rendered[layers["Cu"]] = 1
         rendered[layers["Mask"]] = 3
         rendered[layers["SilkS"]] = 2
+        composition, flagged = composition_review(rendered, safe, rf, spec, root, ppm, review_settings, record)
+        save_mask(output/f"{side}_composition_review.png", flagged)
+        composition_flags.extend(
+            f"{side}: {details['unreviewed_regions']} broad {material} region(s); see {side}_composition_review.png"
+            for material, details in composition.items() if details["unreviewed_regions"]
+        )
         changed = (rendered != labels) & solid
         if (changed & protected).any():
             errors.append(f"{side}: manufacturing constraints changed protected material pixels. Recompose or explicitly revise the protected ROI")
@@ -460,7 +528,7 @@ def build(config_path, output):
                          "protected_manufacturing_changed_pixels": int((changed & protected).sum()),
                          "gold_clipped_pixels": int(((labels==3) & ~layers["Mask"]).sum()),
                          "copper_margin_mm": margins, "silk_to_opening_mm": silk_gap,
-                         "feature_warnings": features}
+                         "feature_warnings": features, "composition": composition}
     if not result:
         raise ValueError("At least one face required")
     counts = write_pcb(output/"artwork.kicad_pcb", result, config)
@@ -472,6 +540,8 @@ def build(config_path, output):
               "outline": "analytic rounded rectangle with closed Edge.Cuts capsule cutout",
               "faces": reports, "PCB_readback": readback, "polygon_objects": counts,
               "errors": errors, "geometry_checks_passed": not errors,
+              "composition": {**review_settings, "findings": composition_flags,
+                              "blocks_export": review_settings["mode"] == "block" and bool(composition_flags)},
               "visual_approval": "required", "RF_validation": "not_performed"}
     write_json(output/"report.json", report)
     write_json(output/"manifest.json", {p.name:sha(p) for p in sorted(output.iterdir()) if p.is_file()})
@@ -487,6 +557,8 @@ def export_gerber(build_dir, cli, output):
             raise ValueError(f"Build hash mismatch: {name}")
     if not report["geometry_checks_passed"]:
         raise ValueError("Fix report.json errors before export")
+    if report.get("composition", {}).get("blocks_export"):
+        raise ValueError("Review flagged composition regions before export; see report.json")
     if output.exists():
         raise ValueError("Gerber output directory already exists")
     output.mkdir(parents=True)
@@ -530,8 +602,9 @@ def main():
     try:
         if args.command == "build":
             report = build(args.config,args.out)
-            print(json.dumps({"geometry_checks_passed":report["geometry_checks_passed"],"errors":report["errors"]},ensure_ascii=False))
-            return 0 if report["geometry_checks_passed"] else 2
+            print(json.dumps({"geometry_checks_passed":report["geometry_checks_passed"],
+                              "errors":report["errors"],"composition":report["composition"]},ensure_ascii=False))
+            return 0 if report["geometry_checks_passed"] and not report["composition"]["blocks_export"] else 2
         export_gerber(args.build_dir,args.kicad_cli,args.out)
         return 0
     except (ValueError,KeyError,OSError,subprocess.CalledProcessError) as e:

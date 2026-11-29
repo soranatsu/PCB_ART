@@ -92,6 +92,8 @@ def merge(build_dir,circuit_path,output_dir):
             raise ValueError("Artwork build hash changed: "+name)
     if not report["geometry_checks_passed"]:
         raise ValueError("Artwork geometry checks failed")
+    if report.get("composition", {}).get("blocks_export"):
+        raise ValueError("Review flagged composition regions before NFC merge; see report.json")
     config=json.loads((build_dir/"build_config.json").read_text(encoding="utf-8"))
     keepouts=[[pcb.FromMM(v) for v in box] for box in config.get("nfc_keepouts_mm",[])]
     if not keepouts:
