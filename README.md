@@ -1,135 +1,74 @@
-# PCB_ART · 0.2.2
+# PCB_ART · 把一幅画做成双面 PCB
 
-把插画转译为双面 PCB 艺术画。用 **单色阻焊、覆铜、白丝印和沉金开窗** 表现材质与画面，保留五官、发束、手部、裙摆和文字的结构。提供可运行的 Python 脚本、Codex skill、KiCad 输出、原生 Gerber 导出，以及 NFC 隔离、合并与调谐分析工具。
+`pcb-art-enig` 是一套 Codex skill 和可独立运行的 Python 工具。给它正反面母稿、成品尺寸和材料分区，它会生成可在 KiCad 打开的 PCB、六张艺术分层图和复核报告。通过原生 DRC 后，可导出纯艺术板的 Gerber 包。想让卡片可被手机读取，还可以将艺术层与已有的无源 NFC 电路合并。
 
-本版将此前的文档型 skill 推进为可复现的工具。艺术方向由原稿、构图和语义区域确定，四材料分色提供初稿，保护区和显式覆盖负责关键细节。脚本不会自动识别人手、修正肢体或重画漂亮的脸，需要在母稿阶段完成这些视觉判断。
+![深海来信与与你共鸣，鲸鱼娘通行证 v22 双面装配示意](assets/deepseek-pass-v22.png)
 
-## 鲸鱼娘双面板画
+**读这张板。** 正面的信封封蜡和背面的书封纹样用沉金提亮，两面标题也会随光线反射。发束用同色阻焊下的铜面明暗分出方向，眼白、围裙与鲸腹由白丝印画出。两面共有一个 18 × 3 mm 的穿绳槽。上图展示既有 v22 的装配外观，背面左下是 NFC 电路位置。下面的公开示例可重建这张 50 × 100 mm、R3 圆角卡的艺术层。[示例输入与来源](examples/deepseek_pass/README.md)
 
-主示例采用实际完成的鲸鱼娘通行证设计，正面「深海来信」递信，背面「与你共鸣」阅读。两面保持统一的脸、服装和蓝白沉金语言，用不同姿态、鲸尾与海底图书馆构成完整画面。
+## 一处书封，三张制造图
 
-![鲸鱼娘双面 PCB 艺术画与 NFC 装配示意](assets/deepseek-pass-v22.png)
+![背面书封同一局部的材料预览、底铜、阻焊开窗和白丝印](assets/deepseek-book-layers.png)
 
-上图来自既有 v22 工程，芯片与电容为装配外观示意。尺寸 50 × 100 mm、R3，顶部为 18 × 3 mm 贯穿穿绳槽，背面左下安排 NFC。图中可查看发束、五官、双手、围裙裙褶、沉金标题和鲸鱼背景。
+四格取自同一次构建、同一坐标。后三格的白色均表示该制造层有图形。读书封的金线时，要把铜层和阻焊开窗叠起来看。白袖口则可以直接在丝印层找到。
 
-仓库提供 [可运行的鲸鱼娘艺术图层示例](examples/deepseek_pass/README.md)。输入沿用原稿 1200 × 2400 像素、24 px/mm 网格，直接保留原有画幅。运行后产生艺术层 PCB、正常观看预览及差分；NFC 功能电路按 [集成说明](references/nfc.md) 单独合并。
+| 画面想要的效果 | 在板上怎样实现 |
+| --- | --- |
+| 深蓝底 | 基材上覆盖蓝色阻焊 |
+| 较浅的蓝色 | 铜箔上覆盖同一种阻焊，利用底材差异表现层次 |
+| 白色线条或实面 | 印白色丝印，给焊盘与露金开窗留出间距 |
+| 反光的金色 | 保留底铜、为阻焊开窗，并在制造订单选择沉金（ENIG） |
 
-## 本版改进
+两种蓝的实际反差随油墨、铜面和光照变化。构建同时给出低色差预览，便于检查眉眼、轮廓或远景在两种蓝色反差较弱时是否仍可辨认。
 
-- **按毫米工作**。采样率可设为 40 px/mm，对应 0.025 mm 网格；鲸鱼娘案例保留原稿的 24 px/mm。轮廓量化、板厂成像和实物加工是不同精度来源，网格尺寸不等于制造精度。
-- **保护关键细节**。眼睛、眉毛、嘴线、额头露肤、手指、字腔可以用保护掩膜标记。去噪仅删除明确 ROI 中、面积低于阈值且未碰保护区的完整孤岛。连续轮廓和负形孔洞保留。
-- **保留整体构图**。不自动裁边、缩人物、拉伸画幅。正反面共用画布，分面设计，背景用连贯层次与少量装饰组织。
-- **用实际材料预览**。深蓝、浅蓝、白、金四类，另出低蓝色色差预览。主要文字可分配金色，黄金面积与铜面积分开理解。
-- **发现大片纯色**。构建时检查实底沉金和大片单色，输出位置图。可为有意留白登记范围和理由，也可启用严格模式，拦截未经复核的区域。
-- **槽孔真正贯穿**。顶部穿绳槽使用闭合内部 `Edge.Cuts` 轮廓。铜、开窗和丝印统一避让孔壁，并输出透明槽预览。
-- **NFC 与艺术铜分开**。同一物理区域同时清除两面的装饰铜和开窗，白丝印可以保留。原生合并工具核对板框、保护功能焊盘，保持焊盘、网络和走线不变。
-- **NFC 分析可追溯**。闭合真实路径、跨层回线、矩形导体 GMD、分段积分收敛、零板级寄生基线与实测改容分别记录。脚本不输出虚构扫描成功率或绝对信号 dB。
+## 五个影响成板效果的设计决定
 
-## 快速运行
+| 设计时的问题 | skill 提供的做法与检查 |
+| --- | --- |
+| 发梢、手指和小字能保住吗？ | 在实际毫米画布上分色。用保护掩膜保留笔画和字腔，用局部覆盖修正材料归属。去噪只处理指定区域内满足面积条件的完整孤岛。精修差分可定位每一处改动。 |
+| 哪块金太满，哪块背景太空？ | 在最终可见材料上寻找能容纳指定直径圆的连续纯色区，默认金色 5 mm、其他材料 12 mm。位置图和毫米坐标供复核。窄金边可以很长。对有意留白登记区域、材料和理由，设置 `composition.mode` 为 `block` 可阻止未处理区域进入导出和 NFC 合并。 |
+| 槽能否穿绳，背面会不会反字？ | 以闭合的内板框表达贯穿铣槽，两面按孔壁避让。输入和预览保持各面的正常阅读方向，写入 PCB 时统一转换背面坐标。 |
+| 白色标识可以放在线圈上吗？ | 为天线、引线和焊盘预留同一物理区域，两面同时避让装饰铜和开窗。可保留白丝印，并在合并时检查与功能焊盘的重叠。 |
+| 文件里真有预览所示的图形吗？ | 回读生成的 PCB，将正反面的铜、阻焊开窗和丝印逐层与目标栅格比较。制造差分显示工艺裕量、槽孔和避让改变了哪些像素。 |
 
-Python 3.10+。在独立环境安装本仓库的依赖。
+这些检查能指出窄线或大片纯色的位置。额前哪一块应该露肤、字腔是否好读、背景是否有层次，仍须看母稿与实际尺寸预览。[配置与输出字段](references/pipeline.md) · [局部精修](references/refinement.md)
 
-```sh
-python -m venv .venv
-```
+## 用自己的电脑跑一次
 
-先激活环境，Windows PowerShell 使用 `. .venv/Scripts/Activate.ps1`，Linux/macOS 使用 `source .venv/bin/activate`。随后运行。
+下载仓库或解压便携包，进入含有 `SKILL.md` 的目录。以下命令在 Python 3.10+ 环境中运行。每次构建选用新的输出目录。
 
 ```sh
 python -m pip install -r requirements.txt
-python scripts/pcb_art.py build examples/deepseek_pass/project.json --out build/deepseek-result
-python -m unittest discover -s tests -v
+python scripts/pcb_art.py build examples/deepseek_pass/project.json --out build/whale-pass
 ```
 
-在 Windows 的非 UTF-8 环境下使用 `python -X utf8`。每次构建需选择新的输出目录，脚本拒绝覆盖既有修订。
+先打开 `build/whale-pass/B_preview.png` 看背面，再对照 `B_low_contrast.png`、`B_manufacturing_diff.png` 和 `B_composition_review.png`。在 KiCad 中打开同目录的 `artwork.kicad_pcb`，逐层切换查看。该例保留原稿的 1200 × 2400 像素，24 px/mm 对应约 0.042 mm 采样间距，板厂的加工能力需单独确认。
 
-鲸鱼娘输入已整理为四材料，默认不去噪，保留人物与服装细节。NFC 区的装饰铜和金色开窗同时在两面避让，白色鲸鱼可保留。`examples/make_demo.py` 生成的小型几何图另供自动化回归使用。
+换图时复制示例配置，每面用 `image` 指向不透明 RGB 母稿，或用 `labels` 指向单通道 PNG。标签数值依次为 0 深色、1 覆铜浅色、2 白、3 金。按最终毫米尺寸准备图像，脚本会检查尺寸。需要保护五官或文字时，再配置掩膜和局部清理范围。[项目配置](examples/deepseek_pass/project.json)
 
-### 导出 Gerber
-
-使用已安装的 KiCad 9/10，先执行对应命令的 `--help` 核对当前版本。实际回归使用 KiCad 10.0.5。
+安装 KiCad 后，把下面的路径替换为本机的 `kicad-cli`。脚本核对构建哈希、运行 DRC，再把两面铜、开窗、丝印及板框共七层打入 `Gerber.zip`。
 
 ```sh
-python scripts/pcb_art.py gerber build/deepseek-result --kicad-cli /path/to/kicad-cli --out build/deepseek-gerber
+python scripts/pcb_art.py gerber build/whale-pass --kicad-cli "/path/to/kicad-cli" --out build/whale-gerber
 ```
 
-该命令核对构建哈希，运行含警告和豁免的原生 DRC，导出六个艺术层及板框，生成 SHA-256 记录和 `Gerber.zip`。任何 DRC 违规都会阻止打包。艺术示例的槽为非金属化铣槽，位于板框文件，不重复生成假钻孔。**加入 NFC 电路后，按 [NFC 文档](references/nfc.md) 额外导出真实过孔钻孔文件，不能使用这个纯艺术包替代完整电路制造包。**
+**含 NFC 过孔的板要从合并后的完整电路工程重新导出 Gerber 和钻孔文件。** 在独立查看器或厂家预览中核对板框、孔槽、焊盘开窗和背面文字，再确认生产稿。公开人物样例已有六层回读逐像素一致、KiCad 10.0.5 原生 DRC 通过的记录。[示例验证](examples/deepseek_pass/validation.json) · [制造核查](references/fabrication.md)
 
-本地零差异和 DRC 通过分别验证图层转译与规则，独立 Gerber 几何回读、嘉立创导入、工厂 CAM、实物 NFC 读写在报告中单独标记。
+## 给卡片加入无源 NFC
 
-## 换成自己的图片
+只需手机读取网址或简短文字时，可采用 **NTAG213 双端子器件和 PCB 线圈**。线圈两端分别连接 LA、LB，读写器的射频场给标签供电。NTAG213 属于 NFC Forum Type 2，用户区为 144 字节，NDEF 记录会占用其中一部分。对于薄卡，先按采购实物的尺寸、焊盘和连接工艺建封装。NXP 有双端子的 MOA8 型号，市售薄转接片的尺寸和焊接方法取决于具体商品。[NXP 产品资料](https://www.nxp.com/products/NTAG213_215_216) · [双端子封装图](https://docs.nxp.com/bundle/NTAG213_215_216/page/topics/pinning.html)
 
-1. 将母稿整理到同一毫米画布，先确认正反面风格、表情、手脚数量和构图。保留可编辑原稿。
-2. 修改示例 `project.json`。每一面使用 `image` 提供不透明 RGB 初稿，或使用 `labels` 提供精修后的单通道标签 PNG。
-3. 标签数值固定为 `0=深色阻焊`、`1=覆铜浅色阻焊`、`2=白丝印`、`3=沉金`。标签图仅含 0/1/2/3，保护掩膜及覆盖掩膜仅含 0/255，白色表示选中。
-4. 为脸、头发、手、服装、文字和背景分别建立保护/覆盖区域。文字优先从可编辑矢量稿栅格化到统一网格，保留字腔和字体风格。
-5. 检查正反面预览、低色差预览、语义修改差分、制造差分和细节警示图。处理规则错误，并逐处审核细节警示后再导出。
+需要通过 I²C 更新标签内容时，可选 **ST25DV04KC** 动态标签。既有鲸鱼娘工程采用其 SO8N 封装。NTAG213 典型输入电容为 50 pF，ST25DV04KC 典型调谐电容为 28.5 pF。换芯片时要重新核算线圈和并联电容，随后在实际装配状态下写入并回读一条 NDEF 记录。[ST 产品资料](https://www.st.com/en/nfc/st25dv04kc.html) · [选型、合并与调谐](references/nfc.md)
 
-输入尺寸必须等于 `width_mm × px_per_mm`、`height_mm × px_per_mm`。脚本拒绝隐式缩放或裁切。保护、修复与清理字段的完整说明见 [脚本接口与精度](references/pipeline.md)。
+- `merge_nfc.py` 将艺术层加到已有的同板框 KiCad 电路上，检查功能铜留空、焊盘和走线。自选器件须提供对应的原生电路与封装。
+- `nfc_analyze.py baseline` 依据闭合线圈几何，在板级寄生电容取零、无外部装饰铜的条件下估算电感和调谐起点。`retune` 可用已测峰位估算下一档并联电容。实际读距和成功率需在目标手机与卡套上测量。[线圈输入示例](examples/compact_10turn.json)
 
-### 输出
+## 在 Codex 中使用
 
-| 文件 | 用途 |
-|---|---|
-| `artwork.kicad_pcb` | 两面艺术层和解析板框，背面已在制造顶视坐标镜像一次 |
-| `F/B_Cu.png`、`F/B_Mask.png`、`F/B_SilkS.png` | 白色为几何，均为正常观看朝向 |
-| `F/B_preview.png`、`F/B_low_contrast.png` | 正常观看及低蓝色色差检查 |
-| `F/B_labels.png` | 局部精修后的语义母稿，可继续编辑 |
-| `F/B_materials.png` | 同一母稿的四材料 RGB 版本，便于在绘图软件中查看/编辑后以 `image` 重导入 |
-| `F/B_semantic_diff.png` | 相对初始分色的显式编辑差分 |
-| `F/B_manufacturing_diff.png` | 材料意图经铜裕量、丝印避让和孔位裁切后的差异 |
-| `F/B_*_fine_detail.png` | 开运算提示的窄部、尖角和细节，供人工复核 |
-| `F/B_composition_review.png` | 标出可容纳指定直径圆的纯色区域中心，坐标和例外记录见报告 |
-| `report.json`、`manifest.json` | 几何检查、回读、来源哈希及验证状态 |
+把 [便携包](PCB_ART.zip) 中的 `pcb-art-enig/` 放入 `~/.codex/skills/`，按上节安装 Python 依赖。可从这条指令开始：
 
-输出 PNG 的物理尺寸以配置为准。`Mask` 始终表示**阻焊开窗**，有铜且开窗才显示所选表面处理。盖阻焊铜的浅蓝与无铜深蓝是示意明暗，实际差别取决于油墨、铜面和光照。背景须在低色差条件下仍有结构。
+> 使用 $pcb-art-enig 将两张母稿做成 50 × 100 mm 双面通行证。保留表情和小字字腔，标题用沉金。顶部开穿绳槽，背面左下给无源 NFC 留位置。先给双面材料预览和大片纯色审查图，确认后导出 KiCad 与 Gerber。
 
-## NFC 工具
+[技能入口](SKILL.md) · [材料与构图](references/design.md) · [更新记录](CHANGELOG.md) · [自动化检查](https://github.com/soranatsu/PCB_ART/actions)
 
-```sh
-# 真实 10 匝紧凑线圈及跨层引出的匿名几何基准
-python scripts/nfc_analyze.py baseline examples/compact_10turn.json --out build/compact-baseline.json
-# 固定 L、芯片电容、板级 Cp 和加载条件下，从实测频率估算改容
-python scripts/nfc_analyze.py retune --old-pF 27 --chip-pF 28.5 --board-pF 0 --measured-MHz 14.70 --target-MHz 13.56
-```
-
-`baseline` 显式令板级寄生电容为零、外部装饰铜缺席，芯片内部电容仍计入。它使用准静态数值近似，不求解趋肤、邻近效应、涡流、介质损耗及芯片非线性加载。收敛差只是同一模型的离散误差线索。
-
-`ST25DV04KC-IE6S3` 只是已复核的选型案例，不是每张板的固定选择。其内部调谐电容典型 28.5 pF，外加 27 pF、33 pF 或 36 pF 应由实际天线及装配测量决定。封装引脚、无源工作、双面避铜、线圈阶梯连接、手焊及手机读写流程见 [NFC 集成与调试](references/nfc.md)。
-
-## 安装或更新 skill
-
-将仓库内容复制到 `~/.codex/skills/pcb-art-enig/`，保留 `SKILL.md`、`agents/`、`references/`、`scripts/` 和依赖说明。或者解压 `PCB_ART.zip`，其中直接包含 `pcb-art-enig/` 目录。
-
-```text
-使用 $pcb-art-enig 将这两张图片制作成双面蓝白沉金 PCB 艺术画。
-保留参考脸和表情，明确手部和裙摆，主标题沉金，背景有层次但少碎纹。
-按实际毫米检查细节，顶部穿绳槽，左下预留无源 NFC 区域。
-先交材料预览和差分，再完成 KiCad、原生检查与 Gerber。
-```
-
-本次公开发布须遵从任务授权。技能的安装和使用本身不授权上传新素材、下单或付款。
-
-## 文件与验证
-
-- [SKILL.md](SKILL.md) 给出任务路由和关键约束。
-- [pipeline.md](references/pipeline.md) 定义脚本参数、精度、掩膜和检查含义。
-- [design.md](references/design.md)、[refinement.md](references/refinement.md)、[fabrication.md](references/fabrication.md) 分别负责材料、视觉与制造。
-- [nfc.md](references/nfc.md) 给出电路集成、模型边界与实测流程。
-- [CHANGELOG.md](CHANGELOG.md) 记录版本变化。
-- `tests/` 检查字腔、保护区、镜像、孔槽、裕量、失败阻断和 NFC 数值基准。
-- GitHub Actions 运行相同单元测试、鲸鱼娘人物示例与几何回归，上传检查产物。原生 KiCad 检查需在装有 KiCad 的环境另行运行。
-
-精确扫描线矩形保留栅格图孔洞，避免矢量简化吃掉五官，代价是复杂插画可能产生较多对象和阶梯边缘。脚本记录对象数；大量对象时优先优化母稿的碎纹，选矢量路径重建局部轮廓，并以几何差分验收。
-
-## 既有作品展示
-
-以下图片展示原稿与生产稿的工作流，角色与素材权利归相应权利人。
-
-![爱音×素世原稿与生产稿](assets/anon-soyo-production-comparison.png)
-
-![哥伦比娅×桑多涅原稿与生产稿](assets/columbina-sandrone-production-comparison.png)
-
-## License
-
-脚本、skill 指令和配套文字采用 [MIT License](LICENSE)。案例角色、原图和展示图片不随代码许可转移。新增抽象工具示例由脚本生成，随脚本一同提供。
+代码、技能说明和配套文字采用 [MIT 许可证](LICENSE)。案例角色、原图和展示图片的权利归各自权利人。
